@@ -625,6 +625,12 @@ export function UltronPage() {
       src.start();
     });
     sourceRef.current = null;
+    setLog((l) => {
+      const last = l[l.length - 1];
+      return last && last.role === 'ultron' && !last.text
+        ? [...l.slice(0, -1), { role: 'system', text: 'Stopped.' }]
+        : l;
+    });
   }, []);
 
   const playBrowser = useCallback(
@@ -659,6 +665,12 @@ export function UltronPage() {
       /* already stopped */
     }
     sourceRef.current = null;
+    setLog((l) => {
+      const last = l[l.length - 1];
+      return last && last.role === 'ultron' && !last.text
+        ? [...l.slice(0, -1), { role: 'system', text: 'Stopped.' }]
+        : l;
+    });
   }, []);
 
   // ------------------------------------------------------------- conversation
@@ -1294,9 +1306,24 @@ export function UltronPage() {
         </button>
         <label className="sr-only" htmlFor="jv-input">Message Ultron</label>
         <input id="jv-input" value={draft} onChange={(e) => setDraft(e.target.value)} placeholder="Type a command…" autoComplete="off" />
-        <button type="submit" className="jv-icon" aria-label="Send" disabled={!draft.trim()}>
-          <Send size={18} />
-        </button>
+        {phase === 'thinking' || phase === 'speaking' ? (
+          <button
+            type="button"
+            className="jv-icon"
+            onClick={() => {
+              interrupt();
+              resume();
+            }}
+            aria-label="Stop"
+            title="Stop"
+          >
+            <Square size={18} />
+          </button>
+        ) : (
+          <button type="submit" className="jv-icon" aria-label="Send" disabled={!draft.trim()}>
+            <Send size={18} />
+          </button>
+        )}
       </form>
 
       {actions && (
