@@ -33,6 +33,9 @@ if %errorlevel%==0 (
     exit /b 0
 )
 
+echo [INFO] Cleaning up any partial/stale Ultron processes...
+powershell -NoProfile -Command "Get-CimInstance Win32_Process -Filter \"Name like 'python%' or Name = 'node.exe' or Name = 'ultron.exe'\" | Where-Object { $_.CommandLine -like '*OpenUltron*' -or $_.CommandLine -like '*ultron*' -or $_.CommandLine -like '*5173*' } | ForEach-Object { Stop-Process -Id $_.ProcessId -Force -ErrorAction SilentlyContinue }; Start-Sleep -Seconds 1"
+
 echo [INFO] Starting Ultron desktop app, API server, and HUD...
 start "" ".venv\Scripts\pythonw.exe" -m ultron.ultron_desktop --open
 
