@@ -71,7 +71,7 @@ const DEFAULTS: Settings = {
   browserVoice: '',
   kokoroVoice: 'bm_george',
   rate: 1.05,
-  model: 'ultron-free',
+  model: import.meta.env.VITE_FREELLMAPI_ENABLED ? 'freellmapi' : 'ultron-free',
   replyStyle: 'short',
   callMe: 'sir',
   creator: '',
@@ -126,7 +126,16 @@ function loadSettings(): Settings {
     if (saved.ultron !== 2) Object.assign(saved, { ultron: 2, engine: 'ultron', accent: 'ultron' });
     // An older build saved the humanoid as an orb style; it is a separate look now.
     if (saved.orb !== 'neural' && saved.orb !== 'classic') delete saved.orb;
-    return { ...DEFAULTS, ...saved };
+    const merged = { ...DEFAULTS, ...saved };
+    if (
+      import.meta.env.VITE_FREELLMAPI_ENABLED
+      && !localStorage.getItem('ultron.freellmapi_migrated')
+    ) {
+      localStorage.setItem('ultron.freellmapi_migrated', '1');
+      merged.model = 'freellmapi';
+      localStorage.setItem('ultron.settings', JSON.stringify(merged));
+    }
+    return merged;
   } catch {
     return DEFAULTS;
   }

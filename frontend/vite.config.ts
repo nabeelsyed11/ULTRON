@@ -22,6 +22,9 @@ export default defineConfig({
     'import.meta.env.VITE_FREELLMAPI_MODEL': JSON.stringify(
       process.env.FREELLMAPI_MODEL || 'auto',
     ),
+    'import.meta.env.VITE_FREELLMAPI_ENABLED': JSON.stringify(
+      Boolean(freellmapiKey || process.env.FREELLMAPI_URL),
+    ),
   },
   resolve: {
     alias: {
