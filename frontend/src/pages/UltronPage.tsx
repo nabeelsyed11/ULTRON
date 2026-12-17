@@ -78,7 +78,7 @@ const DEFAULTS: Settings = {
   wakeWord: false,
   sensitivity: 3,
   pauseMs: 1600,
-  bargeIn: true,
+  bargeIn: false,
   orb: 'neural',
 };
 
@@ -133,6 +133,11 @@ function loadSettings(): Settings {
     ) {
       localStorage.setItem('ultron.freellmapi_migrated', '1');
       merged.model = 'freellmapi';
+      localStorage.setItem('ultron.settings', JSON.stringify(merged));
+    }
+    if (!localStorage.getItem('ultron.bargein_migrated')) {
+      localStorage.setItem('ultron.bargein_migrated', '1');
+      merged.bargeIn = false;
       localStorage.setItem('ultron.settings', JSON.stringify(merged));
     }
     return merged;
@@ -587,6 +592,9 @@ export function UltronPage() {
   const playKokoro = useCallback(async (blob: Blob, runId: number) => {
     const ctx = ctxRef.current ?? new AudioContext();
     ctxRef.current = ctx;
+    if (ctx.state === 'suspended') {
+      await ctx.resume().catch(() => {});
+    }
     if (!outAnalyserRef.current) {
       const out = ctx.createAnalyser();
       out.fftSize = 1024;
@@ -595,6 +603,19 @@ export function UltronPage() {
     }
     const buf = await ctx.decodeAudioData(await blob.arrayBuffer());
     if (runId !== runIdRef.current) return;
+    if (ctx.state !== 'running') {
+      const url = URL.createObjectURL(blob);
+      try {
+        await new Promise<void>((resolve) => {
+          const el = new Audio(url);
+          el.onended = el.onerror = () => resolve();
+          el.play().catch(() => resolve());
+        });
+      } finally {
+        URL.revokeObjectURL(url);
+      }
+      return;
+    }
     await new Promise<void>((resolve) => {
       const src = ctx.createBufferSource();
       src.buffer = buf;
@@ -679,8 +700,11 @@ export function UltronPage() {
           const blob = await audio;
           if (runId !== runIdRef.current) return;
           if (phaseRef.current !== 'speaking') go('speaking');
-          if (s.engine !== 'browser' && blob) await playKokoro(blob, runId);
-          else await playBrowser(clean, runId);
+          if (s.engine !== 'browser' && blob && blob.size > 0) {
+            await playKokoro(blob, runId).catch(() => playBrowser(clean, runId));
+          } else {
+            await playBrowser(clean, runId);
+          }
         });
       };
 
@@ -840,6 +864,13 @@ export function UltronPage() {
     async (raw: string) => {
       let said = raw.trim();
       console.info('[ultron] heard:', JSON.stringify(said));
+      const ignore = (why: string) => {
+        if (said) setLog((l) => [...l, { role: 'system', text: `Ignored “${said}” (${why}).` }]);
+        if (phaseRef.current === 'listening') resume();
+      };
+      // Whisper hallucinates short filler on near-silence; ignore it before
+      // checking barge-in so background noise never cuts off Ultron.
+      if (said.length < 2 || /^(thank you\.?|you\.?|bye\.?|\.+)$/i.test(said)) return ignore('sounded like noise');
       // Always listening: speaking over Ultron interrupts it (echo of its own
       // voice was already filtered out by the recognizer).
       if (phaseRef.current === 'thinking' || phaseRef.current === 'speaking') {
@@ -848,12 +879,6 @@ export function UltronPage() {
       }
       // "stop" / "wait" just silences Ultron (already done above); no reply.
       if (STOP_WORDS.test(said)) return resume();
-      const ignore = (why: string) => {
-        if (said) setLog((l) => [...l, { role: 'system', text: `Ignored “${said}” (${why}).` }]);
-        resume();
-      };
-      // Whisper hallucinates short filler on near-silence; ignore it.
-      if (said.length < 2 || /^(thank you\.?|you\.?|bye\.?|\.+)$/i.test(said)) return ignore('sounded like noise');
       if (settingsRef.current.wakeWord) {
         // ponytail: fuzzy list of how speech-to-text tends to mishear "Ultron".
         const WAKE = /\b(ultron|ultrons|ultran|altron|alltron|all tron|ul tron|ultra on)\b/i;
