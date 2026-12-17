@@ -12,15 +12,15 @@ import { VitePWA } from 'vite-plugin-pwa';
 const apiTarget = process.env.OPENJARVIS_VITE_PROXY_TARGET
   || process.env.VITE_API_URL
   || 'http://localhost:8000';
-const omniTarget = (process.env.OMNIROUTE_URL || 'http://127.0.0.1:20128')
+const freellmapiTarget = (process.env.FREELLMAPI_URL || 'http://127.0.0.1:31415')
   .replace(/\/v1\/?$/, '')
   .replace(/\/+$/, '');
-const omniKey = (process.env.OMNIROUTE_API_KEY || '').trim();
+const freellmapiKey = (process.env.FREELLMAPI_API_KEY || '').trim();
 
 export default defineConfig({
   define: {
-    'import.meta.env.VITE_ULTRON_CLOUD_MODEL': JSON.stringify(
-      process.env.ULTRON_CLOUD_MODEL || process.env.OMNIROUTE_MODEL || 'ultron-free',
+    'import.meta.env.VITE_FREELLMAPI_MODEL': JSON.stringify(
+      process.env.FREELLMAPI_MODEL || 'auto',
     ),
   },
   resolve: {
@@ -89,10 +89,15 @@ export default defineConfig({
       // Voice mode talks to the local OmniRoute gateway directly: ~0.3s to
       // first token vs ~4.6s through the agent server's tool-laden prompt.
       '/omni': {
-        target: omniTarget,
+        target: process.env.OMNIROUTE_URL || 'http://127.0.0.1:20128',
         changeOrigin: true,
         rewrite: (p) => p.replace(/^\/omni/, ''),
-        ...(omniKey ? { headers: { Authorization: `Bearer ${omniKey}` } } : {}),
+      },
+      '/freellmapi': {
+        target: freellmapiTarget,
+        changeOrigin: true,
+        rewrite: (p) => p.replace(/^\/freellmapi/, ''),
+        ...(freellmapiKey ? { headers: { Authorization: `Bearer ${freellmapiKey}` } } : {}),
       },
     },
   },

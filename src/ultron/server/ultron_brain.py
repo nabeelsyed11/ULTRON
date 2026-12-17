@@ -33,30 +33,22 @@ from ultron.server.ultron_safety import log_action, recent_actions, redact
 
 logger = logging.getLogger(__name__)
 
-OMNIROUTE = normalize_openai_base_url(
-    os.environ.get("OMNIROUTE_URL", "http://127.0.0.1:20128")
-)
-CLOUD_MODEL = (
-    os.environ.get("ULTRON_CLOUD_MODEL")
-    or os.environ.get("OMNIROUTE_MODEL")
-    or "ultron-free"
-)
+OMNIROUTE = os.environ.get("OMNIROUTE_URL", "http://127.0.0.1:20128").rstrip("/")
+CLOUD_MODEL = "ultron-free"
 LOCAL_URL = os.environ.get("OLLAMA_HOST", "http://localhost:11434").rstrip("/")
 LOCAL_MODEL = os.environ.get("OMNIROUTE_LOCAL_FALLBACK", "qwen3.5:2b")
 
 
-def _cloud_headers() -> dict[str, str]:
-    """Return Bearer auth headers when an API key is configured for the proxy."""
-    key = (
-        os.environ.get("OMNIROUTE_API_KEY")
-        or (
-            os.environ.get("OPENAI_API_KEY")
-            if os.environ.get("OMNIROUTE_URL")
-            else None
-        )
-        or ""
-    ).strip()
-    return {"Authorization": f"Bearer {key}"} if key else {}
+def _cloud_target() -> tuple[str, dict[str, str], str]:
+    """Return (chat_url, headers, model) for FreeLLMAPI if configured, else OmniRoute."""
+    free_url = os.environ.get("FREELLMAPI_URL", "").strip()
+    free_key = os.environ.get("FREELLMAPI_API_KEY", "").strip()
+    if free_url or free_key:
+        base = normalize_openai_base_url(free_url or "http://127.0.0.1:31415")
+        model = os.environ.get("FREELLMAPI_MODEL", "auto").strip() or "auto"
+        headers = {"Authorization": f"Bearer {free_key}"} if free_key else {}
+        return f"{base}/v1/chat/completions", headers, model
+    return f"{OMNIROUTE}/v1/chat/completions", {}, CLOUD_MODEL
 
 
 _YES = re.compile(
@@ -449,8 +441,9 @@ def _local(messages: list[dict[str, Any]]) -> dict[str, Any]:
 
 def _chat(messages: list[dict[str, Any]], tools: bool) -> dict[str, Any]:
     """One non-streamed completion: cloud combo first, local model as backup."""
+    url, headers, model = _cloud_target()
     body: dict[str, Any] = {
-        "model": CLOUD_MODEL,
+        "model": model,
         "messages": messages,
         "max_tokens": 700,
         "reasoning_effort": "none",
@@ -459,9 +452,9 @@ def _chat(messages: list[dict[str, Any]], tools: bool) -> dict[str, Any]:
         body["tools"] = _tools()
     try:
         r = httpx.post(
-            f"{OMNIROUTE}/v1/chat/completions",
+            url,
             json=body,
-            headers=_cloud_headers(),
+            headers=headers,
             timeout=60,
         )
         r.raise_for_status()
@@ -476,8 +469,9 @@ def _chat(messages: list[dict[str, Any]], tools: bool) -> dict[str, Any]:
 def _chat_stream(messages: list[dict[str, Any]]):  # -> Generator[str, None, dict]
     """Streamed completion with tools: yields text deltas, returns the full
     message (content + tool_calls). Local model if the cloud fails first."""
+    url, headers, model = _cloud_target()
     body = {
-        "model": CLOUD_MODEL,
+        "model": model,
         "messages": messages,
         "max_tokens": 700,
         "reasoning_effort": "none",
@@ -488,9 +482,9 @@ def _chat_stream(messages: list[dict[str, Any]]):  # -> Generator[str, None, dic
     try:
         with httpx.stream(
             "POST",
-            f"{OMNIROUTE}/v1/chat/completions",
+            url,
             json=body,
-            headers=_cloud_headers(),
+            headers=headers,
             timeout=60,
         ) as r:
             r.raise_for_status()

@@ -52,7 +52,7 @@ type Settings = {
   browserVoice: string; // '' = best British voice available
   kokoroVoice: string;
   rate: number;
-  model: 'ultron-free' | 'qwen3.5:2b';
+  model: 'ultron-free' | 'freellmapi' | 'qwen3.5:2b';
   replyStyle: 'short' | 'detailed';
   callMe: string;
   creator: string; // used only on this PC, never sent to the cloud model
@@ -679,13 +679,15 @@ export function UltronPage() {
       const routes: Array<[string, object, HeadersInit]> =
         s.model === LOCAL_MODEL
           ? [['/v1/chat/completions', body, authHeaders()]]
-          : [
-              // reasoning_effort none: Nemotron otherwise "thinks" silently first
-              // (~1.7s vs 0.6s to first word); every combo model accepts it.
-              ['/omni/v1/chat/completions', { ...body, model: import.meta.env.VITE_ULTRON_CLOUD_MODEL || 'ultron-free', reasoning_effort: 'none' }, {}],
-              // ponytail: local fallback only if the cloud fails before the first token.
-              ['/v1/chat/completions', { ...body, model: LOCAL_MODEL }, authHeaders()],
-            ];
+          : s.model === 'freellmapi'
+            ? [['/freellmapi/v1/chat/completions', { ...body, model: import.meta.env.VITE_FREELLMAPI_MODEL || 'auto' }, {}]]
+            : [
+                // reasoning_effort none: Nemotron otherwise "thinks" silently first
+                // (~1.7s vs 0.6s to first word); every combo model accepts it.
+                ['/omni/v1/chat/completions', { ...body, reasoning_effort: 'none' }, {}],
+                // ponytail: local fallback only if the cloud fails before the first token.
+                ['/v1/chat/completions', { ...body, model: LOCAL_MODEL }, authHeaders()],
+              ];
 
       let full = '';
       let pending = '';
@@ -1220,7 +1222,7 @@ export function UltronPage() {
           <div hidden={folded.sys}>
           <dl>
             <dt>Brain</dt>
-            <dd>{settings.model === 'ultron-free' ? 'Cloud · auto-fallback' : 'Local only'}</dd>
+            <dd>{settings.model === 'freellmapi' ? 'FreeLLMAPI · local gateway' : settings.model === 'ultron-free' ? 'Cloud · auto-fallback' : 'Local only'}</dd>
             <dt>Ears</dt>
             <dd>{settings.ears === 'browser' ? `Browser · ${settings.lang}` : 'Whisper · local'}</dd>
             <dt>Voice</dt>
@@ -1338,7 +1340,8 @@ export function UltronPage() {
             <label>
               Brain
               <select value={settings.model} onChange={(e) => update({ model: e.target.value as Settings['model'] })}>
-                <option value="ultron-free">Cloud first (fast, free, auto-fallback)</option>
+                <option value="freellmapi">FreeLLMAPI (local unified gateway)</option>
+                <option value="ultron-free">Cloud first (OmniRoute, auto-fallback)</option>
                 <option value="qwen3.5:2b">Local only (private, slower)</option>
               </select>
             </label>
