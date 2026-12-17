@@ -25,8 +25,8 @@ if %errorlevel%==0 (
     echo        - HUD        : http://localhost:5173/ultron
     echo        - System Tray: Ultron icon near the clock
     echo.
-    echo Opening Ultron HUD...
-    start "" "http://localhost:5173/ultron"
+    echo Opening Ultron Windows app...
+    start "" ".venv\Scripts\pythonw.exe" -m ultron.hud_window "http://localhost:5173/ultron"
     echo.
     echo Press any key to close this status window ^(Ultron stays running in the tray^)...
     pause >nul
