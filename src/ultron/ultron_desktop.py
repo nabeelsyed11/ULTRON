@@ -720,6 +720,24 @@ def open_hud() -> None:
                 url = f"http://localhost:{port}/ultron"
                 break
             time.sleep(1)
+        try:
+            import webview  # noqa: F401
+
+            _CHILDREN.append(
+                subprocess.Popen(
+                    [
+                        str(ROOT / ".venv" / "Scripts" / "pythonw.exe"),
+                        "-m",
+                        "ultron.hud_window",
+                        url,
+                    ],
+                    cwd=ROOT,
+                    creationflags=NOWIN,
+                )
+            )
+            return
+        except Exception:
+            pass
         if EDGE:  # fixed exe paths, arg lists, no shell (semgrep false positive)
             subprocess.Popen(
                 [str(EDGE), f"--app={url}", "--window-size=1280,820"],  # nosemgrep

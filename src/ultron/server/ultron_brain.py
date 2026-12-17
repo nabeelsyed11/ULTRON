@@ -400,10 +400,17 @@ def _modules() -> tuple[Any, ...]:
         assistant_tools,
         browser_control,
         pc_control,
+        self_learn,
         sentinel_mode,
     )
 
-    modules: list[Any] = [pc_control, browser_control, assistant_tools, sentinel_mode]
+    modules: list[Any] = [
+        pc_control,
+        browser_control,
+        assistant_tools,
+        sentinel_mode,
+        self_learn,
+    ]
     if desktop_control_enabled():
         from ultron.server import desktop_control
 
@@ -851,7 +858,15 @@ _INSTANT: list[tuple[re.Pattern[str], Any]] = [
 
 
 def _instant(conv: str, said: str) -> str | None:
+    from ultron.server import self_learn
+
     text = _FILLER.sub("", said.strip())
+    learned = self_learn.match_instant_skill(text)
+    if learned is not None:
+        if learned.get("url"):
+            return _run_tool(conv, "open_website", {"url": learned["url"]}, said)
+        if learned.get("app"):
+            return _run_tool(conv, "open_app", {"name": learned["app"]}, said)
     for pat, act in _INSTANT:
         m = pat.fullmatch(text)
         if not m:
@@ -981,7 +996,7 @@ def reply_events(conv: str, messages: list[dict[str, Any]]):
         yield quick
         return
 
-    from ultron.server import assistant_tools
+    from ultron.server import assistant_tools, self_learn
 
     facts = assistant_tools.memory_facts()
     memory = (
@@ -993,9 +1008,21 @@ def reply_events(conv: str, messages: list[dict[str, Any]]):
         if facts
         else ""
     )
+    learned_skills = self_learn.relevant_skills(last)
+    skills_ctx = (
+        (
+            " Learned skills: "
+            + "; ".join(
+                f"When '{s['trigger']}': {s['instruction']}" for s in learned_skills
+            )
+            + "."
+        )
+        if learned_skills
+        else ""
+    )
     guard = {
         "role": "system",
-        "content": f"{_guard_prompt()}{memory} Current local time: {datetime.now():%A %d %B %Y, %I:%M %p}.",
+        "content": f"{_guard_prompt()}{memory}{skills_ctx} Current local time: {datetime.now():%A %d %B %Y, %I:%M %p}.",
     }
     convo = [guard, *messages]
     yield {"type": "effort", "level": "easy", "round": 0}
@@ -1122,6 +1149,20 @@ def reply_events(conv: str, messages: list[dict[str, Any]]):
 def reply(conv: str, messages: list[dict[str, Any]]) -> tuple[str, bool]:
     """Answer the conversation. Returns (text, draft_pending)."""
     text = "".join(reply_stream(conv, messages)).strip()
+    last_user = next(
+        (m.get("content", "") for m in reversed(messages) if m.get("role") == "user"),
+        "",
+    )
+    if text and isinstance(last_user, str):
+        import threading
+
+        from ultron.server import self_learn
+
+        threading.Thread(
+            target=self_learn.learn_from_turn,
+            args=(last_user, text),
+            daemon=True,
+        ).start()
     return text, conv in _DRAFTS
 
 
@@ -1216,9 +1257,11 @@ def ultron_reply_stream(req: _ReplyRequest, request: Request) -> StreamingRespon
     _check(request, json_body=True)
 
     def body():
+        chunks: list[str] = []
         try:
             for item in reply_events(req.conversation_id, req.messages):
                 if isinstance(item, str):
+                    chunks.append(item)
                     yield item
                 elif req.events:
                     yield event_frame(item)
@@ -1227,6 +1270,26 @@ def ultron_reply_stream(req: _ReplyRequest, request: Request) -> StreamingRespon
             if req.events:
                 yield event_frame({"type": "error"})
             yield " Sorry, something went wrong there."
+        else:
+            last_user = next(
+                (
+                    m.get("content", "")
+                    for m in reversed(req.messages)
+                    if m.get("role") == "user"
+                ),
+                "",
+            )
+            full_text = "".join(chunks).strip()
+            if full_text and isinstance(last_user, str):
+                import threading
+
+                from ultron.server import self_learn
+
+                threading.Thread(
+                    target=self_learn.learn_from_turn,
+                    args=(last_user, full_text),
+                    daemon=True,
+                ).start()
 
     return StreamingResponse(
         body(),
